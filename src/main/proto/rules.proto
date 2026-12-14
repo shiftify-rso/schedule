@@ -1,0 +1,58 @@
+// Copy of rules' contract (github.com/shiftify-rso/rules, contracts/rules.proto). Change it there first.
+syntax = "proto3";
+
+package shiftify.rules.v1;
+
+import "google/protobuf/timestamp.proto";
+
+option java_package = "org.shiftify.rules.contracts.v1";
+option java_multiple_files = true;
+
+// Evaluates an organization's effective rules (general SPEC §3) on a proposed schedule.
+// The caller sends its user's access token as "authorization: Bearer <jwt>" metadata. The organization comes only
+// from that token's org_id claim; the caller needs the admin or manager role.
+service RulesValidator {
+  // Read-only: checks the complete proposed assignment set of one schedule and returns every violation.
+  // Errors: UNAUTHENTICATED (no or bad token), PERMISSION_DENIED (role or org_id missing),
+  // INVALID_ARGUMENT (malformed request), UNAVAILABLE (availability could not be read; never a clean result).
+  rpc Validate(ValidateRequest) returns (ValidateResponse);
+}
+
+message ValidateRequest {
+  string schedule_id = 1;  // for logs only
+  string time_zone = 2;    // IANA zone of the organization, e.g. "Europe/Ljubljana"; days and weeks are local to it
+  repeated Shift shifts = 3;
+  repeated Assignment assignments = 4;
+}
+
+message Shift {
+  string shift_id = 1;
+  google.protobuf.Timestamp starts_at = 2;
+  google.protobuf.Timestamp ends_at = 3;  // after starts_at; may be on the next day
+  string department_id = 4;               // empty for an organization-wide shift: only global rules apply
+  repeated Slot slots = 5;
+}
+
+message Slot {
+  string position_id = 1;
+  int32 count = 2;
+}
+
+message Assignment {
+  string employee_id = 1;
+  string shift_id = 2;
+  string position_id = 3;
+}
+
+message ValidateResponse {
+  repeated Violation violations = 1;
+}
+
+message Violation {
+  string rule_id = 1;    // the organization's rule id, or "default:<type>" for a built-in default
+  string rule_type = 2;  // e.g. "max_hours_per_week"
+  bool hard = 3;         // hard: must hold (publishing needs an override); soft: a weighted warning
+  string employee_id = 4;
+  string shift_id = 5;   // the shift that breaks the rule (for weekly totals: the last one that week)
+  string message = 6;    // e.g. "46.0 h in the week of 2026-12-14 exceeds 40 h"
+}

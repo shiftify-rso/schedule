@@ -1,0 +1,61 @@
+spring:
+  application:
+    name: schedule
+  datasource:
+    url: ${SCHEDULE_DB_URL:jdbc:postgresql://localhost:5432/schedule}
+    username: ${SCHEDULE_DB_USER:schedule}
+    password: ${SCHEDULE_DB_PASSWORD:}
+    hikari:
+      maximum-pool-size: 5
+      connection-timeout: 5000
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${SCHEDULE_JWT_ISSUER_URI:http://localhost/auth/realms/shiftify-dev}
+          jwk-set-uri: ${SCHEDULE_JWT_JWK_SET_URI:http://localhost/auth/realms/shiftify-dev/protocol/openid-connect/certs}
+  jackson:
+    property-naming-strategy: SNAKE_CASE
+  mvc:
+    problemdetails:
+      enabled: true
+  grpc:
+    client:
+      channel:
+        rules:
+          target: ${SCHEDULE_RULES_GRPC_TARGET:static://rules:9090}
+
+management:
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        readiness:
+          include: readinessState,db
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+schedule:
+  # The organization's zone for dates, weeks and periods (one zone until staff serves organizations).
+  time-zone: ${SCHEDULE_TIME_ZONE:Europe/Ljubljana}
+  validation:
+    timeout: ${SCHEDULE_VALIDATION_TIMEOUT:PT5S}
+
+# rules: the circuit opens after half of 10+ recent calls failed, so a broken rules costs nothing for 10 s.
+resilience4j:
+  circuitbreaker:
+    instances:
+      rules:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  bulkhead:
+    instances:
+      rules:
+        max-concurrent-calls: 20
+        max-wait-duration: 0

@@ -1,0 +1,7 @@
+# kind (Tilt). Tilt builds the image and replaces this reference with its own tag.
+image:
+  repository: shiftify/schedule
+  tag: dev
+oidc:
+  issuer: http://localhost/auth/realms/shiftify-dev
+  jwkSetUri: http://keycloak-service.platform.svc:8080/auth/realms/shiftify-dev/protocol/openid-connect/certs

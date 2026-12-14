@@ -1,0 +1,6 @@
+apiVersion: v2
+name: schedule
+description: Shiftify schedule API and its database on services-db
+type: application
+version: 0.1.0
+appVersion: '0.1.0'

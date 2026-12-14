@@ -1,0 +1,298 @@
+openapi: 3.1.0
+info:
+  title: Shiftify Schedule API
+  version: 0.2.0
+  description: >-
+    Schedule drafts, shifts and assignments. Every edit is committed, then validated by rules; the answer carries the
+    new schedule version (also the ETag) and that version's validation. If rules can't be asked, validation is
+    "unavailable" and the edit is still kept. Times are answered in the organization's zone (Europe/Ljubljana for now).
+servers:
+  - url: /api/schedule
+    description: Envoy Gateway
+  - url: http://localhost:8080
+    description: Standalone service
+security:
+  - bearerAuth: []
+paths:
+  /v1/schedules:
+    get:
+      operationId: listSchedules
+      summary: Schedules visible to the caller, newest period first
+      description: Managers and admins see drafts and published schedules; employees published ones only.
+      responses:
+        '200':
+          description: Schedules
+          content:
+            application/json:
+              schema: {type: array, items: {$ref: '#/components/schemas/Schedule'}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createSchedule
+      summary: Create a draft (admin, manager)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateSchedule'}
+            example: {period_start: '2026-12-14', period_end: '2026-12-20', department_ids: []}
+      responses:
+        '201':
+          description: Draft created, version 1, validation valid (nothing assigned yet)
+          headers: {ETag: {schema: {type: string}, description: 'The version, e.g. "1"'}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Schedule'}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: getSchedule
+      summary: One schedule; a draft is 404 for employees
+      responses:
+        '200':
+          description: Schedule
+          headers: {ETag: {schema: {type: string}}}
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/Schedule'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}/shifts:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listShifts
+      summary: Shifts of a visible schedule, by start
+      responses:
+        '200': {description: Shifts, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Shift'}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+    post:
+      operationId: createShift
+      summary: Add a shift to a draft (admin, manager)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateShift'}
+            example: {starts_at: '2026-12-14T22:00:00+01:00', ends_at: '2026-12-15T06:00:00+01:00', slots: [{position_id: '7190aadd-47d8-4a80-aa2a-c041dd387d36', count: 2}]}
+      responses:
+        '201':
+          description: Shift added
+          headers: {ETag: {schema: {type: string}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/ShiftChange'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}/assignments:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+    get:
+      operationId: listAssignments
+      summary: Assignments of a visible schedule
+      responses:
+        '200': {description: Assignments, content: {application/json: {schema: {type: array, items: {$ref: '#/components/schemas/Assignment'}}}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}/shifts/{shiftId}/assignments:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+      - {in: path, name: shiftId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: assignEmployee
+      summary: Assign an employee to a free slot of a draft's shift (admin, manager)
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/CreateAssignment'}
+      responses:
+        '201':
+          description: Assigned
+          headers: {ETag: {schema: {type: string}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/AssignmentChange'}}}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}/assignments/{assignmentId}:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+      - {in: path, name: assignmentId, required: true, schema: {type: string, format: uuid}}
+    delete:
+      operationId: removeAssignment
+      summary: Remove an assignment from a draft (admin, manager)
+      responses:
+        '200':
+          description: Removed; the body has the removed assignment
+          headers: {ETag: {schema: {type: string}}}
+          content: {application/json: {schema: {$ref: '#/components/schemas/AssignmentChange'}}}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '503': {$ref: '#/components/responses/Unavailable'}
+  /v1/schedules/{scheduleId}/publish:
+    parameters:
+      - {in: path, name: scheduleId, required: true, schema: {type: string, format: uuid}}
+    post:
+      operationId: publishSchedule
+      summary: Publish (not implemented yet)
+      responses:
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '501':
+          description: Publishing needs the override log and outbox (code PUBLISH_NOT_IMPLEMENTED)
+          content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+components:
+  securitySchemes:
+    bearerAuth: {type: http, scheme: bearer, bearerFormat: JWT}
+  schemas:
+    CreateSchedule:
+      type: object
+      required: [period_start, period_end]
+      properties:
+        period_start: {type: string, format: date}
+        period_end: {type: string, format: date, description: 'Inclusive; at most 62 days after period_start'}
+        department_ids: {type: array, items: {type: string, format: uuid}, default: [], description: Empty for the whole organization}
+    Schedule:
+      type: object
+      required: [id, department_ids, period_start, period_end, status, version, published_at, validation]
+      properties:
+        id: {type: string, format: uuid}
+        department_ids: {type: array, items: {type: string, format: uuid}}
+        period_start: {type: string, format: date}
+        period_end: {type: string, format: date}
+        status: {type: string, enum: [draft, published]}
+        version: {type: integer, description: Counts every change; also the ETag}
+        published_at: {type: [string, 'null'], format: date-time}
+        validation: {$ref: '#/components/schemas/Validation'}
+    Validation:
+      type: object
+      required: [status, can_publish, violations, validated_at]
+      properties:
+        status:
+          type: string
+          enum: [valid, violations, unavailable]
+          description: unavailable means rules couldn't be asked; never treat it as clean
+        can_publish: {type: boolean, description: No hard violation and status is not unavailable}
+        violations: {type: array, items: {$ref: '#/components/schemas/Violation'}}
+        validated_at: {type: [string, 'null'], format: date-time}
+    Violation:
+      type: object
+      required: [rule_id, rule_type, hard, employee_id, shift_id, message]
+      properties:
+        rule_id: {type: string, description: 'A rule id, or "default:<type>" for a built-in default'}
+        rule_type: {type: string, example: max_hours_per_week}
+        hard: {type: boolean}
+        employee_id: {type: string, format: uuid}
+        shift_id: {type: string, format: uuid}
+        message: {type: string, example: 46.0 h in the week of Mon 2026-12-14 exceeds 40 h}
+    CreateShift:
+      type: object
+      required: [starts_at, ends_at, slots]
+      properties:
+        starts_at: {type: string, format: date-time, description: Must fall on a day of the period, in the organization's zone}
+        ends_at: {type: string, format: date-time, description: After starts_at, at most 24 h later; may be the next day}
+        department_id: {type: [string, 'null'], format: uuid, description: 'Optional for now; if the schedule lists departments, one of them'}
+        slots: {type: array, minItems: 1, items: {$ref: '#/components/schemas/Slot'}}
+    Slot:
+      type: object
+      required: [position_id, count]
+      properties:
+        position_id: {type: string, format: uuid}
+        count: {type: integer, minimum: 1, maximum: 50}
+    Shift:
+      type: object
+      required: [id, schedule_id, starts_at, ends_at, department_id, slots]
+      properties:
+        id: {type: string, format: uuid}
+        schedule_id: {type: string, format: uuid}
+        starts_at: {type: string, format: date-time}
+        ends_at: {type: string, format: date-time}
+        department_id: {type: [string, 'null'], format: uuid}
+        slots: {type: array, items: {$ref: '#/components/schemas/Slot'}}
+    CreateAssignment:
+      type: object
+      required: [position_id, employee_id]
+      properties:
+        position_id: {type: string, format: uuid}
+        employee_id: {type: string, format: uuid}
+    Assignment:
+      type: object
+      required: [id, schedule_id, shift_id, position_id, employee_id, locked]
+      properties:
+        id: {type: string, format: uuid}
+        schedule_id: {type: string, format: uuid}
+        shift_id: {type: string, format: uuid}
+        position_id: {type: string, format: uuid}
+        employee_id: {type: string, format: uuid}
+        locked: {type: boolean}
+    ShiftChange:
+      type: object
+      required: [shift, version, validation]
+      properties:
+        shift: {$ref: '#/components/schemas/Shift'}
+        version: {type: integer}
+        validation: {$ref: '#/components/schemas/Validation'}
+    AssignmentChange:
+      type: object
+      required: [assignment, version, validation]
+      properties:
+        assignment: {$ref: '#/components/schemas/Assignment'}
+        version: {type: integer}
+        validation: {$ref: '#/components/schemas/Validation'}
+    Problem:
+      type: object
+      properties:
+        type: {type: string, format: uri-reference}
+        title: {type: string}
+        status: {type: integer}
+        detail: {type: string}
+        code:
+          type: string
+          enum: [FIELD_REQUIRED, INVALID_PERIOD, INVALID_SHIFT_TIME, SHIFT_OUTSIDE_PERIOD, DEPARTMENT_NOT_IN_SCHEDULE,
+                 INVALID_SLOTS, POSITION_NOT_ON_SHIFT, MALFORMED_REQUEST, ORGANIZATION_REQUIRED, SCHEDULE_NOT_FOUND,
+                 SHIFT_NOT_FOUND, ASSIGNMENT_NOT_FOUND, NOT_DRAFT, SLOTS_FULL, ALREADY_ASSIGNED,
+                 PUBLISH_NOT_IMPLEMENTED, STORAGE_UNAVAILABLE]
+        field: {type: string, description: 'The input at fault, e.g. slots[0].count'}
+  responses:
+    BadRequest:
+      description: Invalid input (FIELD_REQUIRED, INVALID_PERIOD, INVALID_SHIFT_TIME, SHIFT_OUTSIDE_PERIOD, DEPARTMENT_NOT_IN_SCHEDULE, INVALID_SLOTS, POSITION_NOT_ON_SHIFT, MALFORMED_REQUEST)
+      content:
+        application/problem+json:
+          schema: {$ref: '#/components/schemas/Problem'}
+          example: {type: about:blank, title: Bad Request, status: 400, detail: 'A shift must start within the schedule period (2026-12-14 to 2026-12-20, Europe/Ljubljana).', code: SHIFT_OUTSIDE_PERIOD, field: starts_at}
+    Unauthorized:
+      description: Missing or invalid JWT
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Forbidden:
+      description: Missing role, or no org_id in the token (ORGANIZATION_REQUIRED)
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    NotFound:
+      description: No such schedule, shift or assignment visible to the caller (SCHEDULE_NOT_FOUND, SHIFT_NOT_FOUND, ASSIGNMENT_NOT_FOUND)
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Conflict:
+      description: Not a draft (NOT_DRAFT), slot full (SLOTS_FULL) or employee already on the shift (ALREADY_ASSIGNED)
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}
+    Unavailable:
+      description: Storage unavailable (STORAGE_UNAVAILABLE)
+      content: {application/problem+json: {schema: {$ref: '#/components/schemas/Problem'}}}

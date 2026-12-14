@@ -1,0 +1,37 @@
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: schedule
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "schedule.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    - name: {{ .Values.route.gateway.name }}
+      namespace: {{ .Values.route.gateway.namespace }}
+  rules:
+    - matches:
+        - path: {type: PathPrefix, value: /api/schedule/v1}
+      filters:
+        - type: URLRewrite
+          urlRewrite:
+            path: {type: ReplacePrefixMatch, replacePrefixMatch: /v1}
+      backendRefs:
+        - {name: schedule, port: 80}
+---
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: schedule-jwt
+  namespace: {{ .Release.Namespace }}
+  labels: {{- include "schedule.labels" . | nindent 4 }}
+spec:
+  targetRefs:
+    - {group: gateway.networking.k8s.io, kind: HTTPRoute, name: schedule}
+  jwt:
+    providers:
+      - name: keycloak
+        issuer: {{ .Values.oidc.issuer | quote }}
+        remoteJWKS:
+          uri: {{ .Values.oidc.jwkSetUri | quote }}
+          backendRefs:
+            - {group: "", kind: Service, name: {{ .Values.route.jwks.service }}, namespace: {{ .Values.route.jwks.namespace }}, port: 8080}
