@@ -26,6 +26,7 @@ import java.util.UUID;
 @RestController
 @RequestMapping("/v1/schedules")
 class ScheduleController {
+    private static final org.slf4j.Logger LOG = org.slf4j.LoggerFactory.getLogger(ScheduleController.class);
     private final JdbcClient jdbc;
     private final JsonMapper json;
     private final RulesValidationClient rules;
@@ -221,10 +222,7 @@ class ScheduleController {
             persistValidation(orgId, scheduleId, status, issues, response.getCanPublish());
             return new ValidationResult(status, response.getCanPublish(), issues, OffsetDateTime.now());
         } catch (StatusRuntimeException unavailable) {
-            if (unavailable.getStatus().getCode() != io.grpc.Status.Code.UNAVAILABLE
-                    && unavailable.getStatus().getCode() != io.grpc.Status.Code.DEADLINE_EXCEEDED) {
-                throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "Rules rejected the validation request.", unavailable);
-            }
+            LOG.warn("Rules validation failed for schedule {} with status {}", scheduleId, unavailable.getStatus().getCode());
             markUnavailable(orgId, scheduleId);
             return new ValidationResult("unavailable", false, List.of(), null);
         }

@@ -10,5 +10,5 @@ local_resource('schedule-jar', 'bash ./gradlew bootJar && mkdir -p tilt-artifact
 docker_build('shiftify/schedule', '.')
 
 k8s_resource('schedule', labels=['schedule'],
-             resource_deps=['schedule-jar', 'schedule-db-ready', 'rules', 'realm-shiftify-dev', 'gateway'],
+             resource_deps=['schedule-jar', 'schedule-db-ready', 'realm-shiftify-dev', 'gateway'],
              objects=['schedule:httproute:shiftify-dev', 'schedule-jwt:securitypolicy:shiftify-dev'])
