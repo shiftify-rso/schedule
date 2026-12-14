@@ -1,51 +1,58 @@
+// Copy of rules' contract (github.com/shiftify-rso/rules, contracts/rules.proto). Change it there first.
 syntax = "proto3";
 
 package shiftify.rules.v1;
 
+import "google/protobuf/timestamp.proto";
+
 option java_package = "org.shiftify.rules.contracts.v1";
 option java_multiple_files = true;
 
-// The caller sends the complete proposed assignment snapshot for this schedule.
-// The org id must match the JWT claim on the gRPC call.
+// Evaluates an organization's effective rules (general SPEC §3) on a proposed schedule.
+// The caller sends its user's access token as "authorization: Bearer <jwt>" metadata. The organization comes only
+// from that token's org_id claim; the caller needs the admin or manager role.
 service RulesValidator {
+  // Read-only: checks the complete proposed assignment set of one schedule and returns every violation.
+  // Errors: UNAUTHENTICATED (no or bad token), PERMISSION_DENIED (role or org_id missing),
+  // INVALID_ARGUMENT (malformed request), UNAVAILABLE (availability could not be read; never a clean result).
   rpc Validate(ValidateRequest) returns (ValidateResponse);
 }
 
 message ValidateRequest {
-  string organization_id = 1;
-  string schedule_id = 2;
+  string schedule_id = 1;  // for logs only
+  string time_zone = 2;    // IANA zone of the organization, e.g. "Europe/Ljubljana"; days and weeks are local to it
   repeated Shift shifts = 3;
   repeated Assignment assignments = 4;
 }
 
 message Shift {
   string shift_id = 1;
-  int64 starts_at_epoch_second = 2;
-  int32 starts_at_nano = 3;
-  int64 ends_at_epoch_second = 4;
-  int32 ends_at_nano = 5;
-  int32 local_day_of_week = 6; // ISO Monday=1..Sunday=7 from the shift's supplied offset
-  int32 local_start_minute = 7;
-  string local_date = 8; // ISO local start date from the supplied offset
-  string local_end_date = 9; // ISO local end date from the supplied offset
-  int32 local_end_minute = 10; // exclusive minute-of-day; 1440 is midnight
+  google.protobuf.Timestamp starts_at = 2;
+  google.protobuf.Timestamp ends_at = 3;  // after starts_at; may be on the next day
+  string department_id = 4;               // empty for an organization-wide shift: only global rules apply
+  repeated Slot slots = 5;
+}
+
+message Slot {
+  string position_id = 1;
+  int32 count = 2;
 }
 
 message Assignment {
   string employee_id = 1;
   string shift_id = 2;
+  string position_id = 3;
 }
 
 message ValidateResponse {
   repeated Violation violations = 1;
-  bool can_publish = 2;
 }
 
 message Violation {
-  string rule_id = 1;
-  bool hard = 2;
-  string employee_id = 3;
-  string shift_id = 4;
-  string message = 5;
-  string source = 6; // LEGAL or AVAILABILITY
+  string rule_id = 1;    // the organization's rule id, or "default:<type>" for a built-in default
+  string rule_type = 2;  // e.g. "max_hours_per_week"
+  bool hard = 3;         // hard: must hold (publishing needs an override); soft: a weighted warning
+  string employee_id = 4;
+  string shift_id = 5;   // the shift that breaks the rule (for weekly totals: the last one that week)
+  string message = 6;    // e.g. "46.0 h in the week of 2026-12-14 exceeds 40 h"
 }

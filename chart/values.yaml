@@ -37,3 +37,6 @@ images:
 
 rules:
   grpcTarget: static://rules:9090
+
+# The organization's zone for dates, weeks and periods.
+timeZone: Europe/Ljubljana

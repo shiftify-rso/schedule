@@ -37,6 +37,8 @@ spec:
               value: {{ .Values.oidc.jwkSetUri | quote }}
             - name: SCHEDULE_RULES_GRPC_TARGET
               value: {{ .Values.rules.grpcTarget | quote }}
+            - name: SCHEDULE_TIME_ZONE
+              value: {{ .Values.timeZone | quote }}
           startupProbe:
             httpGet: {path: /actuator/health/liveness, port: http}
             periodSeconds: 2

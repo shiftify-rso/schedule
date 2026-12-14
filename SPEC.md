@@ -2,65 +2,56 @@
 
 ## Purpose
 - **Tier:** scheduling-generic (general SPEC §10)
-- **Responsibility:** Own company schedule drafts, shifts, assignments, locks and publishing; support department scope when the department workflow is ready.
-- **First slice:** company-wide drafts with a date period. Employees submit recurring availability/preferences through `availability`; managers use those submissions to build and approve the schedule. Schedule does not own availability or employee work-hour metrics.
+- **Responsibility:** schedule drafts, shifts, assignments, locks and publishing. Employees give availability in `availability`; managers build the schedule here.
 
 ## Resolved open decisions
 | ID | Choice | Why |
 |---|---|---|
-| O-db (schedule) | PostgreSQL database `schedule` on `services-db`, with tenant-owned rows carrying `org_id` and forced RLS | Matches the general SPEC database baseline |
-| O-scope (first slice) | Schedule drafts may cover the whole organization; `department_ids` is an empty/optional scope in the API and persisted as a list, ready for departments later | Department workflows are not ready, but the general model already supports multi-department schedules |
-| O-flow (first slice) | Employees express when they can/prefer to work in `availability`; managers create shifts and assign employees in `schedule` | Matches the user's workflow and keeps availability in its existing owner service |
-| O-api (schedule) | REST `/v1/schedules` API with draft, shift and assignment resources; publish is a separate intent endpoint | Follows general SPEC §12 and allows later UI integration |
-| O-publish (first slice) | Do not enable publishing until the rules validation contract is agreed and implemented | Publishing with unresolved violations would violate general SPEC §4 |
-| O-stats (first slice) | Work-hour totals are derived from schedule assignments; a metrics UI is deferred | Avoids duplicating employee/availability data and leaves the UI follow-up straightforward |
+| O-db (schedule) | PostgreSQL database `schedule` on `services-db`, `org_id` on every row, forced RLS | General SPEC database baseline |
+| O-scope | A schedule covers an inclusive date period (≤63 days); empty `department_ids` = whole organization. A shift's `department_id` is optional until staff serves departments; without one, rules applies only global rules | Departments aren't served yet; the model already supports them |
+| O-api (schedule) | REST `/v1/schedules` with draft, shift and assignment resources; publish is an intent endpoint. Errors: problem+json with `code` and `field` | General SPEC §12 |
+| O-validate | Every edit is committed first; rules `Validate` then runs on the committed version outside any transaction (circuit breaker + bulkhead `rules`, 5 s deadline), and the result is stored in a second transaction only if the version is unchanged. Any rules failure leaves validation `unavailable`; the edit stays | A slow or broken rules never holds DB connections or locks, never undoes an edit (SPEC §15) |
+| O-version | `version` counts every change (draft edits too) and is the ETag; publish will bump it too | One counter is enough for optimistic concurrency and publishing |
+| O-zone | One zone from config (`SCHEDULE_TIME_ZONE`, `Europe/Ljubljana`) for periods, days and weeks; the client's offset only identifies the instant. Later the organization's `time_zone` from staff | Staff doesn't serve organizations yet |
+| O-publish | `POST /publish` answers 501 until the override log and outbox exist | Publishing with unresolved violations would break general SPEC §4 |
 
 ## Owned data
-- `Schedule`: `id`, `org_id`, `department_ids` (empty for organization-wide first slice), `period_start`, `period_end`, `status` (`draft`/`published`), `version`, `published_at`, timestamps.
-- `Shift`: `id`, `org_id`, `schedule_id`, `start`, `end`, `slots` (position id and count); timestamps. Shift timestamps are instants; duration must be positive and may cross midnight.
-- The validation snapshot includes local start and end dates/times, as well as UTC instants, so weekly availability works for overnight shifts.
-- `Assignment`: `id`, `org_id`, `schedule_id`, `shift_id`, `position_id`, `employee_id`, `locked`, timestamps.
-- `OverrideLog`: schedule id/version, manager id, and violations accepted during explicit publish override.
-- No cross-service foreign keys. Employee, position and department ids are references resolved by their owning services. Every table uses forced RLS on `org_id`.
+- `Schedule`: `id`, `department_ids`, `period_start`, `period_end`, `status` (`draft`/`published`), `version`, `published_at`, latest validation (`validation_status`, `validation_violations`, `validated_at`), timestamps.
+- `Shift`: `id`, `schedule_id`, `starts_at`, `ends_at` (instants; ≤24 h, may cross midnight; starts within the period), optional `department_id`, `slots` (`position_id`, `count`).
+- `Assignment`: `id`, `schedule_id`, `shift_id`, `position_id`, `employee_id`, `locked`. One per employee per shift; at most `count` per slot.
+- `OverrideLog`: schedule id and version, manager id, accepted violations (written by publish, later).
+- No cross-service foreign keys. Every transaction sets `app.org_id`; tables use `ENABLE` + `FORCE ROW LEVEL SECURITY`.
 
 ## API
 - Contract: [`contracts/openapi.yaml`](contracts/openapi.yaml).
-- Implemented manager endpoints: create/read schedules, add/read shifts, add/remove assignments. Shift update/delete and assignment update/lock endpoints are pending.
-- Employee endpoints: read published schedules only. Drafts are never visible to employees.
-- Publish: `POST /v1/schedules/{id}/publish`; requires rule validation and explicit override when violations exist, recording `OverrideLog`.
-- Schedule creation and reads return an ETag based on the schedule version. `If-Match` handling and idempotent create replay remain to be completed before the API is considered production-ready. Errors use RFC 9457 problem+json.
-- Every proposed assignment change calls `rules` Validate with the complete affected schedule snapshot. A failed validation call leaves status unavailable; publishing remains disabled.
+- Managers and admins: create and read drafts, add shifts, assign and unassign. Employees: read published schedules only; drafts answer 404.
+- Every edit answers the changed resource, the new `version` and that version's `validation`. A new or unassigned schedule is `valid` without asking rules.
+- `validation.can_publish`: no hard violation and validation not `unavailable`.
+- rules contract: copied from rules into `src/main/proto/rules.proto` (rules owns it).
 
 ## Events
 | Direction | Event | Schema (Apicurio ID) | Notes |
 |---|---|---|---|
-| produces | `schedule.published` | `schedule.schedule.published.v1` (future contract) | Notify employees and update downstream readers; outbox + Debezium |
-| produces | `schedule.changed` | `schedule.schedule.changed.v1` (future contract) | Published schedule updates include affected employee ids |
-
-## Tasks (RabbitMQ)
-None in the first slice.
+| produces | `schedule.published` | `schedule.schedule.published.v1` (future) | Outbox + Debezium |
+| produces | `schedule.changed` | `schedule.schedule.changed.v1` (future) | Published changes, with affected employee ids |
 
 ## Dependencies
 | Needs | From | Mechanism | Protocol |
 |---|---|---|---|
-| Schedule storage | `services-db`, database `schedule` | Transaction | JDBC |
-| Employee availability/preferences | `availability` | Later manager view integration | REST or event-built replica; select during implementation based on established patterns |
-| Employee/position directory and department membership | `staff` | Later validation/read integration | REST or event-built replica; select during implementation based on established patterns |
-| Assignment validation | `rules` | Required before publish and live validation | gRPC |
+| Storage | `services-db`, database `schedule` | Transaction | JDBC |
+| Validation | `rules` | `Validate` with the caller's JWT after each edit | gRPC |
+| Employees, positions, departments | `staff` | Later: membership and skill checks | REST or replica |
 
 ## Failure behaviour
-- Database unavailable: schedule writes fail with 503; readiness is false.
-- Rules or availability unavailable: validation state is unavailable and publishing is blocked; do not treat it as a clean schedule.
-- Availability unavailable: draft data remains readable/editable; availability overlay is marked unavailable and must not be presented as complete.
+- Database down: answers 503 (`STORAGE_UNAVAILABLE`); readiness is false.
+- rules down, slow, or refusing: the edit is kept and validation is `unavailable`; after half of 10+ recent calls fail, the circuit opens for 10 s and edits skip rules entirely.
 
 ## Config & secrets
-- `SCHEDULE_DB_URL`, `SCHEDULE_DB_USER`, `SCHEDULE_DB_PASSWORD`.
+- `SCHEDULE_DB_URL`, `SCHEDULE_DB_USER`, `SCHEDULE_DB_PASSWORD` (generated in the cluster).
 - `SCHEDULE_JWT_ISSUER_URI`, `SCHEDULE_JWT_JWK_SET_URI`.
-- DB credentials are generated in the cluster; no secrets are committed.
+- `SCHEDULE_RULES_GRPC_TARGET` (`static://rules:9090`), `SCHEDULE_VALIDATION_TIMEOUT` (`PT5S`), `SCHEDULE_TIME_ZONE` (`Europe/Ljubljana`).
 
-## Acceptance tests
-- General SPEC §15, Schedule editing: manager creates a draft for a period, edits shifts/assignments, validation reports violations; employees cannot read drafts; published schedule can be read by employees.
-- Service-level checks: tenant isolation/RLS, manager versus employee visibility, positive shift duration including cross-midnight shifts, organization-wide scope with empty department list, assignment capacity and duplicate employee prevention.
-- Tests requiring rules validation/publish must wait until the gRPC request contract and evaluator are implemented. Idempotency keys, `If-Match` enforcement, availability overlays, staff membership checks, publishing, event outbox, and editing published schedules are follow-up work.
-
-- Add shift templates, edit/delete shifts, and allow changes to published schedules with versioning after the draft flow is complete.
+## Follow-ups
+- Publish with OverrideLog and outbox; editing published schedules.
+- `If-Match` on edits and `Idempotency-Key` on creates (general SPEC §12).
+- Shift edit and delete, locks, shift templates; staff membership checks.

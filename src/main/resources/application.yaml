@@ -39,5 +39,23 @@ management:
         include: health
 
 schedule:
+  # The organization's zone for dates, weeks and periods (one zone until staff serves organizations).
+  time-zone: ${SCHEDULE_TIME_ZONE:Europe/Ljubljana}
   validation:
     timeout: ${SCHEDULE_VALIDATION_TIMEOUT:PT5S}
+
+# rules: the circuit opens after half of 10+ recent calls failed, so a broken rules costs nothing for 10 s.
+resilience4j:
+  circuitbreaker:
+    instances:
+      rules:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 10s
+        permitted-number-of-calls-in-half-open-state: 3
+  bulkhead:
+    instances:
+      rules:
+        max-concurrent-calls: 20
+        max-wait-duration: 0
