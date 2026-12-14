@@ -1,0 +1,16 @@
+# Weekly update PRs, grouped so they arrive as few PRs as possible (AGENTS.md → CI).
+version: 2
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      dependencies: {patterns: ['*']}
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+    groups:
+      actions: {patterns: ['*']}
+  - package-ecosystem: docker
+    directory: /
+    schedule: {interval: weekly}

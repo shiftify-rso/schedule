@@ -1,0 +1,16 @@
+{{- if .Values.events }}
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaTopic
+metadata:
+  name: {{ .Values.kafka.topic }}
+  namespace: {{ .Values.kafka.namespace }}
+  labels:
+    strimzi.io/cluster: {{ .Values.kafka.cluster }}
+    app.kubernetes.io/name: schedule
+    app.kubernetes.io/component: events
+    app.kubernetes.io/part-of: shiftify
+spec:
+  partitions: 1
+  replicas: {{ .Values.kafka.replicas }}
+  config: {{- toYaml .Values.kafka.topicConfig | nindent 4 }}
+{{- end }}

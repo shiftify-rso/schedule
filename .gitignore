@@ -53,6 +53,7 @@ gradle-app.setting
 out/
 
 # Editors / OS / local env
+.tilt-artifact/
 .idea/
 *.iml
 .vscode/

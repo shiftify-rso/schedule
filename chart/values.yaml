@@ -1,0 +1,39 @@
+# Defaults; values-dev.yaml (kind, applied by Tilt) and values-prod.yaml (AKS, applied by Argo CD) override them.
+image:
+  repository: ghcr.io/shiftify-rso/schedule
+  tag: '' # defaults to the chart's appVersion; prod deploys by digest via Argo CD Image Updater
+  digest: ''
+  pullPolicy: IfNotPresent
+
+replicas: 1
+
+oidc:
+  issuer: '' # the issuer in tokens, i.e. the public realm URL
+  jwkSetUri: http://keycloak-service.platform.svc:8080/auth/realms/shiftify-prod/protocol/openid-connect/certs
+
+route:
+  gateway:
+    name: shiftify
+    namespace: platform
+  jwks:
+    service: keycloak-service
+    namespace: platform
+
+resources:
+  requests: {cpu: 100m, memory: 256Mi}
+  limits: {memory: 512Mi}
+
+# Database on the shared server, from infra's charts/service-db (copied: templates/1-3, _service-db.tpl, files/).
+service: schedule
+server: services-db
+connections:
+  # All pods together, with Hikari maximum-pool-size 5 per pod (infra README → Service database).
+  owner: 20
+  debezium: 4
+events: false
+images:
+  curl: curlimages/curl:8.23.0
+  postgres: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie
+
+rules:
+  grpcTarget: static://rules:9090
