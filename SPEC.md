@@ -7,7 +7,7 @@
 ## Resolved open decisions
 | ID | Choice | Why |
 |---|---|---|
-| O-db (schedule) | PostgreSQL database `schedule` on `services-db`, `org_id` on every row, forced RLS | General SPEC database baseline |
+| O-db (schedule) | PostgreSQL database `schedule` on `services-db`, `org_id` on every row, forced RLS; only `schedule` may connect (`REVOKE CONNECT … FROM PUBLIC`) | General SPEC database baseline |
 | O-scope | A schedule covers an inclusive date period (≤63 days); empty `department_ids` = whole organization. A shift's `department_id` is optional until staff serves departments; without one, rules applies only global rules | Departments aren't served yet; the model already supports them |
 | O-api (schedule) | REST `/v1/schedules` with draft, shift and assignment resources; publish is an intent endpoint. Errors: problem+json with `code` and `field` | General SPEC §12 |
 | O-validate | Every edit is committed first; rules `Validate` then runs on the committed version outside any transaction (circuit breaker + bulkhead `rules`, 5 s deadline), and the result is stored in a second transaction only if the version is unchanged. Any rules failure leaves validation `unavailable`; the edit stays | A slow or broken rules never holds DB connections or locks, never undoes an edit (SPEC §15) |
